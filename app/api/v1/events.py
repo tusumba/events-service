@@ -3,13 +3,13 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query
-from tusumba_common import CurrentUser, optional_user
+from tusumba_common import CurrentUser, get_current_user, optional_user
 
 from app.db import Session
 from app.models import EventStatus
 from app.repositories.events import EventFilters
-from app.schemas.events import EventCardPage, EventDetail
-from app.services import events
+from app.schemas.events import EventCardPage, EventDetail, EventUpdate, EventVersionPage
+from app.services import editing, events
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -58,3 +58,25 @@ async def get_event(
     event_id: Annotated[uuid.UUID, Path(alias="id")],
 ) -> EventDetail:
     return await events.get_event(session, event_id, user)
+
+
+@router.patch("/{id}", operation_id="updateEvent", summary="Редактировать мероприятие")
+async def update_event(
+    session: Session,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    event_id: Annotated[uuid.UUID, Path(alias="id")],
+    today: Annotated[dt.date, Depends(events.today_in_novosibirsk)],
+    body: EventUpdate,
+) -> EventDetail:
+    return await editing.update_event(session, event_id, user, body, today)
+
+
+@router.get("/{id}/versions", operation_id="listEventVersions", summary="История версий текста")
+async def list_event_versions(
+    session: Session,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    event_id: Annotated[uuid.UUID, Path(alias="id")],
+    page: Annotated[int, Query(ge=1)] = 1,
+    size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> EventVersionPage:
+    return await editing.list_versions(session, event_id, user, page, size)

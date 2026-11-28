@@ -80,3 +80,32 @@ class EventRepository:
                 EventTeamMember.event_id == event_id, EventTeamMember.user_id == user_id
             )
         )
+
+
+    async def lock(self, event_id: uuid.UUID) -> Event | None:
+        return await self._session.scalar(
+            select(Event)
+            .where(Event.id == event_id, Event.lifecycle_status == LifecycleStatus.ACTIVE)
+            .with_for_update()
+        )
+
+    async def last_version_no(self, event_id: uuid.UUID) -> int:
+        return await self._session.scalar(
+            select(func.max(EventVersion.version_no)).where(EventVersion.event_id == event_id)
+        ) or 0
+
+    async def versions(
+        self, event_id: uuid.UUID, offset: int, limit: int
+    ) -> tuple[list[EventVersion], int]:
+        condition = EventVersion.event_id == event_id
+        total = await self._session.scalar(
+            select(func.count()).select_from(EventVersion).where(condition)
+        )
+        rows = await self._session.scalars(
+            select(EventVersion)
+            .where(condition)
+            .order_by(EventVersion.version_no.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+        return list(rows), total or 0
