@@ -123,7 +123,11 @@ async def update_event(
         enqueue_event(
             session,
             EventUpdated.model_validate(
-                {name: value for name, value in payload.items() if name in EventUpdated.model_fields}
+                {
+                    name: value
+                    for name, value in payload.items()
+                    if name in EventUpdated.model_fields
+                }
             ),
         )
     try:
