@@ -23,6 +23,7 @@ class EventFilters:
     is_free: bool | None = None
     place: str | None = None
     statuses: Sequence[EventStatus] = field(default_factory=tuple)
+    query: str | None = None
 
 
 def _contains(text: str) -> str:
@@ -38,6 +39,8 @@ def _conditions(filters: EventFilters) -> list[ColumnElement[bool]]:
         conditions.append(Event.is_free.is_(filters.is_free))
     if filters.place:
         conditions.append(Event.place_address.ilike(_contains(filters.place), escape="\\"))
+    if filters.query:
+        conditions.append(EventVersion.title.ilike(_contains(filters.query), escape="\\"))
     if filters.statuses:
         conditions.append(Event.status.in_(filters.statuses))
     return conditions
