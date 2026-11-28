@@ -19,6 +19,9 @@ async def list_events(
     session: Session,
     _user: Annotated[CurrentUser | None, Depends(optional_user)],
     today: Annotated[dt.date, Depends(events.today_in_novosibirsk)],
+    query: Annotated[
+        str | None, Query(max_length=100, description="Часть названия мероприятия")
+    ] = None,
     is_free: Annotated[
         bool | None, Query(description="Тип мероприятия - true бесплатные, false платные")
     ] = None,
@@ -43,6 +46,7 @@ async def list_events(
         is_free=is_free,
         place=place,
         statuses=status or (),
+        query=(query or "").strip() or None,
     )
     return await events.list_events(session, filters, page, size)
 

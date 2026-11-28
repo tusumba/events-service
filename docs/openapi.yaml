@@ -93,10 +93,9 @@ paths:
         - name: query
           in: query
           required: false
-          description: Часть названия мероприятия
+          description: Часть названия мероприятия; пустая строка отключает поиск
           schema:
             type: string
-            minLength: 1
             maxLength: 100
         - name: is_free
           in: query
