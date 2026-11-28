@@ -106,6 +106,7 @@ async def update_event(
         payload = {
             "event_id": event.id,
             "current_version_id": event.current_version_id,
+            "edited_by": editor,
             "changed_fields": fields,
             "title": title,
             "description": description,

@@ -58,7 +58,10 @@ async def test_edit_preserves_previous_version(
     assert history.json()["items"][0]["edited_by"] == str(editor)
     assert history.json()["items"][0]["version_no"] == 2
     outbox = await session.scalars(select(OutboxMessage))
-    assert any(row.payload["event_type"] == "EventUpdated" for row in outbox)
+    updated = next(
+        row.payload for row in outbox if row.payload["event_type"] == "EventUpdated"
+    )
+    assert updated["payload"]["edited_by"] == str(editor)
 
 
 async def test_edit_requires_event_role(
