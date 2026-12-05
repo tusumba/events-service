@@ -36,6 +36,15 @@ async def get_published_club(session: AsyncSession, club_id: uuid.UUID) -> ClubV
     return await session.scalar(_current_versions_of_published_clubs().where(Club.id == club_id))
 
 
+async def lock_published_club(session: AsyncSession, club_id: uuid.UUID) -> Club | None:
+    return await session.scalar(
+        select(Club)
+        .where(Club.id == club_id, Club.status == ClubStatus.PUBLISHED)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
 async def is_club_admin(session: AsyncSession, club_id: uuid.UUID, user_id: uuid.UUID) -> bool:
     admin = exists().where(ClubAdmin.club_id == club_id, ClubAdmin.user_id == user_id)
     return bool(await session.scalar(select(admin)))
