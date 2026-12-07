@@ -381,9 +381,12 @@ paths:
       summary: Пригласить в команду
       description: |
         Владелец приглашает пользователя с ролью (#18093). Указывается ровно одно из полей:
-        `user_id` - зарегистрированный пользователь (по нику клиент находит его через
-        Identity `GET /v1/users?query=`), или `email`. Участник добавляется в команду после
-        того, как примет приглашение. О приглашении сообщает Notifications (событие по #18889).
+        `user_id` - идентификатор пользователя (по нику клиент находит его через Identity
+        `GET /v1/users?query=`), или `email` — адрес для письма от Notifications.
+        После сохранения Events ставит в очередь событие `TeamInvitationSent` (#18889).
+        Для ответов через `/v1/team-invitations` Events сверяет UUID из JWT с `invitee_user_id`.
+        Приглашение по email содержит адрес для доставки письма, привязка к аккаунту требуется
+        отдельно для ответа через API. Права появляются после принятия приглашения.
       requestBody:
         required: true
         content:
@@ -408,8 +411,9 @@ paths:
           $ref: '#/components/responses/EventNotFound'
         '409':
           description: |
-            `already_in_team` - пользователь уже в команде;
-            `invitation_already_sent` - приглашение этому пользователю уже ждёт ответа.
+            `already_in_team` - указанный по `user_id` пользователь уже в команде, код текущей роли возвращается
+            в `error.details` как `{"field": "role", "message": "<роль>"}`;
+            `invitation_already_sent` - приглашение этому пользователю или на этот адрес уже ждёт ответа.
           content:
             application/json:
               schema:
@@ -1166,6 +1170,10 @@ components:
         editor - редактор: редактирование мероприятия;
         scanner - контролёр на входе (решение по роли - #18901).
       enum: [owner, admin, editor, scanner]
+    AssignableTeamRole:
+      type: string
+      description: Роль, которую можно назначить через приглашение или изменение участника.
+      enum: [owner, admin, editor]
     EventCard:
       type: object
       description: Карточка мероприятия в каталоге
@@ -1355,7 +1363,7 @@ components:
       required: [role]
       properties:
         role:
-          $ref: '#/components/schemas/TeamRole'
+          $ref: '#/components/schemas/AssignableTeamRole'
     TeamInvitationStatus:
       type: string
       description: |
@@ -1368,6 +1376,10 @@ components:
       type: object
       description: Указывается ровно одно из полей user_id или email
       required: [role]
+      additionalProperties: false
+      oneOf:
+        - required: [user_id]
+        - required: [email]
       properties:
         user_id:
           type: string
@@ -1379,7 +1391,7 @@ components:
           maxLength: 254
           description: Email приглашаемого
         role:
-          $ref: '#/components/schemas/TeamRole'
+          $ref: '#/components/schemas/AssignableTeamRole'
     TeamInvitation:
       type: object
       description: Приглашение в команду мероприятия
