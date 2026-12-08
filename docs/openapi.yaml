@@ -608,8 +608,9 @@ paths:
       summary: Редактировать страницу секции
       description: |
         Доступно администратору секции (#18103). Передаются только изменяемые поля:
-        описание, место и расписание встреч, контакты. Каждое сохранение создаёт новую версию
-        страницы (`club_versions`). Фото меняется через `PUT /v1/clubs/{id}/photo`.
+        название, описание, место и расписание встреч, контакты. Переданный объект `contacts`
+        заменяет прежний, пустой объект очищает контакты. Каждое сохранение создаёт новую
+        версию страницы (`club_versions`). Фото меняется через `PUT /v1/clubs/{id}/photo`.
       requestBody:
         required: true
         content:
@@ -632,7 +633,7 @@ paths:
         '404':
           $ref: '#/components/responses/ClubNotFound'
         '422':
-          description: '`validation_error` - пустое описание или слишком длинные значения.'
+          description: '`validation_error` - пустой запрос, пустое название или описание, некорректные значения.'
           content:
             application/json:
               schema:
@@ -644,6 +645,12 @@ paths:
                   details:
                     - field: description
                       message: Заполните обязательные поля.
+        '503':
+          description: '`service_unavailable` - не удалось сохранить изменения.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /v1/clubs/{id}/photo:
     parameters:
       - $ref: '#/components/parameters/ClubId'
@@ -1514,7 +1521,12 @@ components:
       type: object
       description: Изменяемые поля страницы секции, передаются только изменённые
       minProperties: 1
+      additionalProperties: false
       properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
         description:
           type: string
           minLength: 1
