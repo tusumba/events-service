@@ -34,6 +34,9 @@ Python 3.12, FastAPI, SQLAlchemy 2 (async), Alembic, PostgreSQL 16 (расшир
 
 - таблицы `events` и `event_versions` в схеме PostgreSQL `events` (миграция Alembic);
 - таблица `event_team_members` и `GET /internal/events/{id}/permissions?user_id=` - роль пользователя в команде мероприятия (`owner`, `admin`, `editor`, `scanner`; `is_member = false`, если его нет в команде), 404 `event_not_found` для несуществующего и удалённого мероприятия; клиент с кешем Redis - `PermissionsClient` в tusumba-common (#19039);
+- `GET /v1/events/{id}/team`, `PATCH` и `DELETE /v1/events/{id}/team/{userId}` - состав команды и ожидающие приглашения, назначение ролей и удаление участников владельцем. Блокировка мероприятия защищает последнего владельца при параллельных изменениях. Назначаемые роли - `owner`, `admin`, `editor`;
+- `POST /v1/events/{id}/team/invitations` - приглашение по `user_id` из поиска Identity или на указанный email. Приглашение и `TeamInvitationSent` сохраняются одной транзакцией. Отправка письма требует подписки Notifications на `events.team_invitation.sent` и настроенного SMTP;
+- `GET /v1/team-invitations`, `POST /v1/team-invitations/{id}/accept` и `/decline` - просмотр входящих приглашений, принятие и отклонение адресатом. Принятие атомарно меняет статус приглашения и добавляет участника. Внутренний API прав читает изменения из БД сразу после фиксации, межсервисный контракт допускает кеширование у потребителей на 30–60 секунд;
 - `GET /v1/events` - каталог: опубликованные мероприятия с сегодняшней даты (по Новосибирску), ближайшие выше, пагинация `page` и `size`.
 - фильтры каталога: тип `is_free`, даты `date_from` и `date_to`, часть адреса `place`, статусы подтверждения `status` (можно несколько); применяются вместе и с пагинацией.
 - `GET /v1/events/{id}` - страница мероприятия: текущая версия текста, дата, место, цена, организатор (секция или пользователь), `my_role` для участника команды; 404 `event_not_found` для несуществующего и удалённого мероприятия.
@@ -60,8 +63,9 @@ uv run --env-file .env uvicorn app.main:create_app --factory --reload
 
 Доставка событий - из service-template (#19053), `app/events.py`:
 
-- `enqueue_event(session, event)` записывает событие в `outbox_messages` в той же транзакции, что и изменение данных;
-  APScheduler раз в `OUTBOX_POLL_SECONDS` (по умолчанию 1 с) отправляет ожидающие записи в RabbitMQ;
+- `enqueue_event(session, event)` записывает событие в `outbox_messages` в той же транзакции, что и изменение данных.
+  APScheduler раз в `OUTBOX_POLL_SECONDS` (по умолчанию 1 с) отправляет ожидающие записи в RabbitMQ.
+  Если RabbitMQ возвращает событие из-за отсутствия привязанной очереди, оно остаётся в Outbox для следующего прохода. Остальные маршруты обрабатываются в текущем проходе.
 - `subscribe_event(...)` подписывает обработчик на очередь; его изменения и id события в `processed_events`
   фиксируются одной транзакцией, повтор с тем же `event_id` пропускается, при ошибке сообщение возвращается в очередь.
 

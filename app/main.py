@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI
-from faststream.rabbit import RabbitBroker
+from faststream.rabbit import Channel, RabbitBroker
 from tusumba_common import install_error_handlers
 
 from app.api import health, internal, v1
@@ -23,7 +23,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = create_engine(settings)
         app.state.sessionmaker = create_sessionmaker(engine)
-        broker = RabbitBroker(settings.rabbitmq_url.get_secret_value())
+        broker = RabbitBroker(
+            settings.rabbitmq_url.get_secret_value(),
+            default_channel=Channel(on_return_raises=True),
+        )
         app.state.broker = broker
         register_consumers(broker, app.state.sessionmaker)
         scheduler = AsyncIOScheduler()
