@@ -1,12 +1,14 @@
 """Фото мероприятий и секций: загрузка, проверка файла, права, удаление (#19424, #18098, #18103)."""
 
 import uuid
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 import httpx2
 import pytest
 from fastapi import FastAPI
+from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tusumba_common.testing import generate_keypair, make_token
@@ -16,9 +18,17 @@ from app.photos import MAX_SIZE, DiskPhotoStorage, get_photo_storage
 from tests.clubs_factory import add_club
 from tests.events_factory import TODAY, add_event, add_member
 
-JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
-WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x00" * 64
+
+def image_bytes(image_format: str) -> bytes:
+    buffer = BytesIO()
+    with Image.new("RGB", (16, 16), "green") as image:
+        image.save(buffer, format=image_format)
+    return buffer.getvalue()
+
+
+JPEG = image_bytes("JPEG")
+PNG = image_bytes("PNG")
+WEBP = image_bytes("WEBP")
 
 
 @pytest.fixture(scope="session")
@@ -146,6 +156,28 @@ async def test_unsuitable_file_is_rejected(
         "message": "Файл не соответствует требованиям.",
     }
     assert stored_files(photos_dir) == []
+
+
+@pytest.mark.parametrize("damaged", [JPEG[:-8], PNG[:-20], WEBP[:-8]], ids=["jpeg", "png", "webp"])
+async def test_truncated_upload_preserves_cover(
+    client: httpx2.AsyncClient,
+    session: AsyncSession,
+    photos_dir: Path,
+    private_key: str,
+    damaged: bytes,
+) -> None:
+    event = await add_event(session)
+    headers = bearer(private_key, await add_member(session, event, TeamRole.OWNER))
+    url = f"/v1/events/{event.id}"
+    cover = (await upload(client, f"{url}/photo", headers)).json()["photo_url"]
+
+    response = await upload(client, f"{url}/photo", headers, damaged)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "file_invalid"
+    assert (await page(client, url))["photo_url"] == cover
+    assert (await client.get(cover)).content == PNG
+    assert len(stored_files(photos_dir)) == 1
 
 
 async def test_photo_of_exactly_5_mb_is_accepted(
@@ -370,7 +402,7 @@ async def test_club_photo_file_is_checked(
     club = await add_club(session, "Шахматы", admins=(admin,))
 
     response = await upload(
-        client, f"/v1/clubs/{club.id}/photo", bearer(private_key, admin), b"not an image"
+        client, f"/v1/clubs/{club.id}/photo", bearer(private_key, admin), PNG[:-20]
     )
 
     assert response.status_code == 422

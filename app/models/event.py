@@ -105,6 +105,12 @@ class EventVersion(Base):
         UniqueConstraint("event_id", "version_no"),
         UniqueConstraint("event_id", "id"),
         CheckConstraint("version_no >= 1", name="version_no_positive"),
+        Index(
+            "ix_event_versions_title_trgm",
+            "title",
+            postgresql_using="gin",
+            postgresql_ops={"title": "gin_trgm_ops"},
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)

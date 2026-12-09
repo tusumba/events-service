@@ -93,10 +93,9 @@ paths:
         - name: query
           in: query
           required: false
-          description: Часть названия мероприятия
+          description: Часть названия мероприятия; пустая строка отключает поиск
           schema:
             type: string
-            minLength: 1
             maxLength: 100
         - name: is_free
           in: query
@@ -189,7 +188,8 @@ paths:
         Доступно владельцу, администратору и редактору мероприятия (#18098).
         Передаются только изменяемые поля. Изменение `title` или `description` создаёт новую
         версию текста, остальные поля меняются в самом мероприятии. После сохранения
-        публикуется `EventUpdated`.
+        публикуется `EventUpdated`, если данные изменились. Прошедшие мероприятия
+        редактировать нельзя.
       requestBody:
         required: true
         content:
@@ -209,7 +209,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: '`forbidden` - пользователь не владелец, не администратор и не редактор мероприятия.'
+          description: '`forbidden` - нет права редактирования или мероприятие уже прошло.'
           content:
             application/json:
               schema:
@@ -381,9 +381,12 @@ paths:
       summary: Пригласить в команду
       description: |
         Владелец приглашает пользователя с ролью (#18093). Указывается ровно одно из полей:
-        `user_id` - зарегистрированный пользователь (по нику клиент находит его через
-        Identity `GET /v1/users?query=`), или `email`. Участник добавляется в команду после
-        того, как примет приглашение. О приглашении сообщает Notifications (событие по #18889).
+        `user_id` - идентификатор пользователя (по нику клиент находит его через Identity
+        `GET /v1/users?query=`), или `email` — адрес для письма от Notifications.
+        После сохранения Events ставит в очередь событие `TeamInvitationSent` (#18889).
+        Для ответов через `/v1/team-invitations` Events сверяет UUID из JWT с `invitee_user_id`.
+        Приглашение по email содержит адрес для доставки письма, привязка к аккаунту требуется
+        отдельно для ответа через API. Права появляются после принятия приглашения.
       requestBody:
         required: true
         content:
@@ -408,8 +411,9 @@ paths:
           $ref: '#/components/responses/EventNotFound'
         '409':
           description: |
-            `already_in_team` - пользователь уже в команде;
-            `invitation_already_sent` - приглашение этому пользователю уже ждёт ответа.
+            `already_in_team` - указанный по `user_id` пользователь уже в команде, код текущей роли возвращается
+            в `error.details` как `{"field": "role", "message": "<роль>"}`;
+            `invitation_already_sent` - приглашение этому пользователю или на этот адрес уже ждёт ответа.
           content:
             application/json:
               schema:
@@ -608,8 +612,9 @@ paths:
       summary: Редактировать страницу секции
       description: |
         Доступно администратору секции (#18103). Передаются только изменяемые поля:
-        описание, место и расписание встреч, контакты. Каждое сохранение создаёт новую версию
-        страницы (`club_versions`). Фото меняется через `PUT /v1/clubs/{id}/photo`.
+        название, описание, место и расписание встреч, контакты. Переданный объект `contacts`
+        заменяет прежний, пустой объект очищает контакты. Каждое сохранение создаёт новую
+        версию страницы (`club_versions`). Фото меняется через `PUT /v1/clubs/{id}/photo`.
       requestBody:
         required: true
         content:
@@ -632,7 +637,7 @@ paths:
         '404':
           $ref: '#/components/responses/ClubNotFound'
         '422':
-          description: '`validation_error` - пустое описание или слишком длинные значения.'
+          description: '`validation_error` - пустой запрос, пустое название или описание, некорректные значения.'
           content:
             application/json:
               schema:
@@ -644,6 +649,12 @@ paths:
                   details:
                     - field: description
                       message: Заполните обязательные поля.
+        '503':
+          description: '`service_unavailable` - не удалось сохранить изменения.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /v1/clubs/{id}/photo:
     parameters:
       - $ref: '#/components/parameters/ClubId'
@@ -1166,6 +1177,10 @@ components:
         editor - редактор: редактирование мероприятия;
         scanner - контролёр на входе (решение по роли - #18901).
       enum: [owner, admin, editor, scanner]
+    AssignableTeamRole:
+      type: string
+      description: Роль, которую можно назначить через приглашение или изменение участника.
+      enum: [owner, admin, editor]
     EventCard:
       type: object
       description: Карточка мероприятия в каталоге
@@ -1254,7 +1269,9 @@ components:
       type: object
       description: |
         Изменяемые поля мероприятия, передаются только изменённые.
-        При `is_free = false` у мероприятия должна быть цена.
+        При `is_free = false` у мероприятия должна быть положительная цена.
+        Пустые или состоящие только из пробелов текстовые поля недопустимы.
+      additionalProperties: false
       minProperties: 1
       properties:
         title:
@@ -1355,7 +1372,7 @@ components:
       required: [role]
       properties:
         role:
-          $ref: '#/components/schemas/TeamRole'
+          $ref: '#/components/schemas/AssignableTeamRole'
     TeamInvitationStatus:
       type: string
       description: |
@@ -1368,6 +1385,10 @@ components:
       type: object
       description: Указывается ровно одно из полей user_id или email
       required: [role]
+      additionalProperties: false
+      oneOf:
+        - required: [user_id]
+        - required: [email]
       properties:
         user_id:
           type: string
@@ -1379,7 +1400,7 @@ components:
           maxLength: 254
           description: Email приглашаемого
         role:
-          $ref: '#/components/schemas/TeamRole'
+          $ref: '#/components/schemas/AssignableTeamRole'
     TeamInvitation:
       type: object
       description: Приглашение в команду мероприятия
@@ -1514,7 +1535,12 @@ components:
       type: object
       description: Изменяемые поля страницы секции, передаются только изменённые
       minProperties: 1
+      additionalProperties: false
       properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
         description:
           type: string
           minLength: 1

@@ -2,10 +2,12 @@
 
 import asyncio
 import uuid
+from io import BytesIO
 from pathlib import Path
 from typing import Annotated, Literal, Protocol, overload
 
 from fastapi import Depends, Request, UploadFile
+from PIL import Image, ImageSequence
 from tusumba_common import ApiError
 
 MAX_SIZE = 5 * 1024 * 1024
@@ -62,24 +64,29 @@ def get_photo_storage(request: Request) -> PhotoStorage:
 Photos = Annotated[PhotoStorage, Depends(get_photo_storage)]
 
 
-def _extension(content: bytes) -> str | None:
-    """Тип по сигнатуре файла: Content-Type и имя файла задаёт клиент, им не верим."""
-    if content.startswith(b"\xff\xd8\xff"):
-        return ".jpg"
-    if content.startswith(b"\x89PNG\r\n\x1a\n"):
-        return ".png"
-    if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
-        return ".webp"
-    return None
+def _decoded_extension(content: bytes) -> str:
+    extensions = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
+    try:
+        with Image.open(BytesIO(content), formats=list(extensions)) as image:
+            if image.format is None:
+                raise ApiError(*FILE_INVALID)
+            extension = extensions[image.format]
+            image.verify()
+        # После verify() Pillow требует заново открыть файл для чтения пикселей.
+        with Image.open(BytesIO(content), formats=list(extensions)) as image:
+            for frame in ImageSequence.Iterator(image):
+                frame.load()
+    except (OSError, ValueError, SyntaxError, EOFError, Image.DecompressionBombError) as exc:
+        raise ApiError(*FILE_INVALID) from exc
+    return extension
 
 
 async def read_photo(file: UploadFile) -> tuple[bytes, str]:
     """Содержимое и расширение файла. Не JPEG, PNG или WEBP либо больше 5 МБ - 422."""
     content = await file.read(MAX_SIZE + 1)
-    extension = _extension(content)
-    if extension is None or len(content) > MAX_SIZE:
+    if len(content) > MAX_SIZE:
         raise ApiError(*FILE_INVALID)
-    return content, extension
+    return content, await asyncio.to_thread(_decoded_extension, content)
 
 
 def new_photo_path(owner: Owner, object_id: uuid.UUID, extension: str) -> str:
