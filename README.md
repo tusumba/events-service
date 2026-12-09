@@ -62,8 +62,9 @@ uv run --env-file .env uvicorn app.main:create_app --factory --reload
 
 Доставка событий - из service-template (#19053), `app/events.py`:
 
-- `enqueue_event(session, event)` записывает событие в `outbox_messages` в той же транзакции, что и изменение данных;
-  APScheduler раз в `OUTBOX_POLL_SECONDS` (по умолчанию 1 с) отправляет ожидающие записи в RabbitMQ;
+- `enqueue_event(session, event)` записывает событие в `outbox_messages` в той же транзакции, что и изменение данных.
+  APScheduler раз в `OUTBOX_POLL_SECONDS` (по умолчанию 1 с) отправляет ожидающие записи в RabbitMQ.
+  Если RabbitMQ возвращает событие из-за отсутствия привязанной очереди, оно остаётся в Outbox для следующего прохода. Остальные маршруты обрабатываются в текущем проходе.
 - `subscribe_event(...)` подписывает обработчик на очередь; его изменения и id события в `processed_events`
   фиксируются одной транзакцией, повтор с тем же `event_id` пропускается, при ошибке сообщение возвращается в очередь.
 
