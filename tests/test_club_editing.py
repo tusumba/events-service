@@ -66,7 +66,7 @@ async def test_admin_edits_club_and_public_reads_use_current_version(
     assert updated == {
         "id": str(club.id),
         **changes,
-        "photo_url": None,
+        "photo_url": f"{url}/photo?v=chess",
         "current_version_id": str(new_id),
         "version_no": 2,
         "is_admin": True,

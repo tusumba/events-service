@@ -7,6 +7,7 @@ from tusumba_common import CurrentUser, get_current_user, optional_user
 
 from app.db import Session
 from app.models import ClubVersion
+from app.photos import photo_url
 from app.repositories.clubs import get_published_club, is_club_admin, list_published_clubs
 from app.schemas.clubs import ClubUpdateBody
 from app.services.clubs import club_not_found, update_club
@@ -66,7 +67,7 @@ async def list_clubs(
             id=version.club_id,
             name=version.name,
             description=version.description,
-            photo_url=None,
+            photo_url=photo_url("clubs", version.club_id, version.photo_path),
         )
         for version in versions
     ]
@@ -111,7 +112,7 @@ def _club_detail(version: ClubVersion, *, is_admin: bool) -> ClubDetail:
         meeting_place=version.meeting_place,
         schedule=version.schedule,
         contacts=version.contacts,
-        photo_url=None,
+        photo_url=photo_url("clubs", version.club_id, version.photo_path),
         current_version_id=version.id,
         version_no=version.version_no,
         is_admin=is_admin,
