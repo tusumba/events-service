@@ -109,5 +109,12 @@ def photo_url(owner: Owner, object_id: uuid.UUID, path: str | None) -> str | Non
     return f"/v1/{owner}/{object_id}/photo?v={Path(path).stem}"
 
 
+def version_photo_url(club_id: uuid.UUID, version_id: uuid.UUID, path: str | None) -> str | None:
+    """Адрес фото конкретной версии секции. Файл версии не меняется, поэтому v не нужен."""
+    if path is None:
+        return None
+    return f"/v1/clubs/{club_id}/versions/{version_id}/photo"
+
+
 def media_type(path: str) -> str:
     return MEDIA_TYPES[Path(path).suffix]
