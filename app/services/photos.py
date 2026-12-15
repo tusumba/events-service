@@ -18,6 +18,7 @@ EVENT_NOT_FOUND = (404, "event_not_found", "Мероприятие недост�
 CLUB_NOT_FOUND = (404, "club_not_found", "Секция недоступна.")
 EVENT_FORBIDDEN = (403, "forbidden", "У вас нет прав на редактирование мероприятия.")
 CLUB_FORBIDDEN = (403, "forbidden", "У вас нет прав на редактирование секции.")
+VERSIONS_FORBIDDEN = (403, "forbidden", "Недостаточно прав.")
 
 
 def _user_uuid(user: CurrentUser) -> uuid.UUID | None:
@@ -168,6 +169,31 @@ async def club_photo(session: AsyncSession, storage: PhotoStorage, club_id: uuid
         select(ClubVersion.photo_path)
         .join(Club, Club.current_version_id == ClubVersion.id)
         .where(Club.id == club_id, Club.status == ClubStatus.PUBLISHED)
+    )
+    return await _file_response(storage, path)
+
+
+async def club_version_photo(
+    session: AsyncSession,
+    storage: PhotoStorage,
+    club_id: uuid.UUID,
+    version_id: uuid.UUID,
+    user: CurrentUser,
+) -> Response:
+    """Фото версии страницы секции, в том числе прежней и у заблокированной секции.
+
+    Модератор смотрит фото на момент жалобы (#18107): публичный /photo отдаёт только текущую
+    версию. Старые версии не публичны - как история версий, они доступны модератору
+    и администратору секции.
+    """
+    user_id = _user_uuid(user)
+    is_admin = user_id is not None and await is_club_admin(session, club_id, user_id)
+    if "moderator" not in user.roles and not is_admin:
+        raise ApiError(*VERSIONS_FORBIDDEN)
+    path = await session.scalar(
+        select(ClubVersion.photo_path).where(
+            ClubVersion.id == version_id, ClubVersion.club_id == club_id
+        )
     )
     return await _file_response(storage, path)
 

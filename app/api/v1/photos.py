@@ -14,6 +14,7 @@ router = APIRouter(tags=["photos"])
 User = Annotated[CurrentUser, Depends(get_current_user)]
 EventId = Annotated[uuid.UUID, Path(alias="id")]
 ClubId = Annotated[uuid.UUID, Path(alias="id")]
+VersionId = Annotated[uuid.UUID, Path(alias="versionId")]
 
 PHOTO_FILE: dict[int | str, dict[str, Any]] = {
     status.HTTP_200_OK: {
@@ -69,6 +70,19 @@ async def delete_event_photo(
 )
 async def get_club_photo(session: Session, storage: Photos, club_id: ClubId) -> Response:
     return await photos.club_photo(session, storage, club_id)
+
+
+@router.get(
+    "/clubs/{id}/versions/{versionId}/photo",
+    operation_id="getClubVersionPhoto",
+    summary="Фото версии страницы секции",
+    response_class=Response,
+    responses=PHOTO_FILE,
+)
+async def get_club_version_photo(
+    session: Session, storage: Photos, user: User, club_id: ClubId, version_id: VersionId
+) -> Response:
+    return await photos.club_version_photo(session, storage, club_id, version_id, user)
 
 
 @router.put("/clubs/{id}/photo", operation_id="uploadClubPhoto", summary="Загрузить фото секции")

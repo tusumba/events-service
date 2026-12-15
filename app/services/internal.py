@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tusumba_common import ApiError
 
 from app.models import Club, ClubVersion, EventVersion
+from app.photos import version_photo_url
 from app.repositories.events import EventRepository
 from app.schemas.internal import ClubInternal, ClubVersionOut, EventInternal, EventVersionOut
 from app.services.events import to_card
@@ -81,8 +82,8 @@ async def get_club_version(
         meeting_place=version.meeting_place,
         schedule=version.schedule,
         contacts=version.contacts,
-        # photo_url появится вместе с отдачей фото (#19424), как в GET /v1/clubs/{id}
-        photo_url=None,
+        # фото именно этой версии: публичный /v1/clubs/{id}/photo отдаёт текущую
+        photo_url=version_photo_url(version.club_id, version.id, version.photo_path),
         edited_by=version.edited_by,
         created_at=version.created_at,
     )

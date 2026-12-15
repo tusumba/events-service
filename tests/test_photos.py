@@ -408,3 +408,112 @@ async def test_club_photo_file_is_checked(
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "file_invalid"
     assert (await page(client, f"/v1/clubs/{club.id}"))["version_no"] == 1
+
+
+# Фото конкретной версии секции для жалобы (#19742, #18107)
+
+SERVICE_TOKEN = "test-service-token"  # noqa: S105 - тестовое значение, не секрет
+
+
+def moderator(private_key: str) -> dict[str, str]:
+    token = make_token(private_key, user_id=str(uuid.uuid4()), roles=["moderator"])
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def internal(
+    client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch, path: str
+) -> dict[str, Any]:
+    monkeypatch.setenv("SERVICE_TOKEN", SERVICE_TOKEN)
+    response = await client.get(path, headers={"X-Service-Token": SERVICE_TOKEN})
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+async def test_photo_replaced_after_complaint_stays_in_complained_version(
+    client: httpx2.AsyncClient,
+    session: AsyncSession,
+    photos_dir: Path,
+    private_key: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Жалоба фиксирует версию; новое фото секции не меняет то, что увидит модератор."""
+    admin = uuid.uuid4()
+    club = await add_club(session, "Фотоклуб", admins=(admin,))
+    await upload(client, f"/v1/clubs/{club.id}/photo", bearer(private_key, admin), PNG)
+    # Moderation при подаче жалобы берёт текущую версию
+    complained = (await internal(client, monkeypatch, f"/internal/clubs/{club.id}"))[
+        "current_version_id"
+    ]
+    await upload(
+        client, f"/v1/clubs/{club.id}/photo", bearer(private_key, admin), JPEG, "image/jpeg"
+    )
+
+    version = await internal(
+        client, monkeypatch, f"/internal/clubs/{club.id}/versions/{complained}"
+    )
+
+    assert version["photo_url"] == f"/v1/clubs/{club.id}/versions/{complained}/photo"
+    for headers in (moderator(private_key), bearer(private_key, admin)):
+        photo = await client.get(version["photo_url"], headers=headers)
+        assert photo.status_code == 200, photo.text
+        assert (photo.headers["content-type"], photo.content) == ("image/png", PNG)
+    current = await client.get(f"/v1/clubs/{club.id}/photo")
+    assert (current.headers["content-type"], current.content) == ("image/jpeg", JPEG)
+
+
+async def test_version_photo_of_blocked_club(
+    client: httpx2.AsyncClient, session: AsyncSession, photos_dir: Path, private_key: str
+) -> None:
+    """Секцию заблокировали по жалобе - модератор по-прежнему видит фото версии."""
+    admin = uuid.uuid4()
+    club = await add_club(session, "Фотоклуб", admins=(admin,))
+    await upload(client, f"/v1/clubs/{club.id}/photo", bearer(private_key, admin), WEBP)
+    await session.refresh(club)
+    club.status = ClubStatus.BLOCKED
+    await session.flush()
+
+    photo = await client.get(
+        f"/v1/clubs/{club.id}/versions/{club.current_version_id}/photo",
+        headers=moderator(private_key),
+    )
+
+    assert photo.status_code == 200, photo.text
+    assert photo.content == WEBP
+    assert (await client.get(f"/v1/clubs/{club.id}/photo")).status_code == 404
+
+
+async def test_version_photo_only_for_moderator_and_club_admin(
+    client: httpx2.AsyncClient, session: AsyncSession, photos_dir: Path, private_key: str
+) -> None:
+    admin = uuid.uuid4()
+    club = await add_club(session, "Фотоклуб", admins=(admin,))
+    await upload(client, f"/v1/clubs/{club.id}/photo", bearer(private_key, admin))
+    await session.refresh(club)
+    url = f"/v1/clubs/{club.id}/versions/{club.current_version_id}/photo"
+
+    anonymous = await client.get(url)
+    stranger = await client.get(url, headers=bearer(private_key, uuid.uuid4()))
+
+    assert anonymous.status_code == 401
+    assert stranger.status_code == 403
+    assert stranger.json()["error"] == {"code": "forbidden", "message": "Недостаточно прав."}
+
+
+async def test_version_photo_not_found(
+    client: httpx2.AsyncClient, session: AsyncSession, photos_dir: Path, private_key: str
+) -> None:
+    admin = uuid.uuid4()
+    club = await add_club(session, "Фотоклуб", admins=(admin,))
+    other = await add_club(session, "Го", admins=(admin,))
+    without_photo = club.current_version_id
+    uploaded = await upload(client, f"/v1/clubs/{other.id}/photo", bearer(private_key, admin))
+    assert uploaded.status_code == 200, uploaded.text
+    await session.refresh(other)
+
+    for version_id in (without_photo, other.current_version_id, uuid.uuid4()):
+        response = await client.get(
+            f"/v1/clubs/{club.id}/versions/{version_id}/photo", headers=moderator(private_key)
+        )
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "photo_not_found"

@@ -723,6 +723,50 @@ paths:
           $ref: '#/components/responses/ClubForbidden'
         '404':
           $ref: '#/components/responses/ClubNotFound'
+  /v1/clubs/{id}/versions/{versionId}/photo:
+    parameters:
+      - $ref: '#/components/parameters/ClubId'
+      - $ref: '#/components/parameters/VersionId'
+    get:
+      tags: [photos]
+      operationId: getClubVersionPhoto
+      summary: Фото версии страницы секции
+      description: |
+        Фото конкретной версии страницы секции (`club_versions.photo_path`), в том числе прежней
+        и у заблокированной секции. Модератор видит фото на момент жалобы (#18107):
+        `GET /v1/clubs/{id}/photo` отдаёт только текущую версию. Адрес приходит в `photo_url`
+        версии из `GET /internal/clubs/{id}/versions/{versionId}`. Доступно модератору
+        и администратору секции, как история версий.
+      responses:
+        '200':
+          description: Файл фото
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: '`forbidden` - пользователь не администратор секции и не модератор.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Недостаточно прав.
+        '404':
+          $ref: '#/components/responses/PhotoNotFound'
   /v1/clubs/{id}/stats:
     parameters:
       - $ref: '#/components/parameters/ClubId'
@@ -1581,6 +1625,9 @@ components:
         photo_url:
           type: string
           nullable: true
+          description: |
+            Фото этой версии, `GET /v1/clubs/{id}/versions/{versionId}/photo`;
+            null - у версии нет фото
         edited_by:
           type: string
           format: uuid
