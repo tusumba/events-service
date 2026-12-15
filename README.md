@@ -22,7 +22,7 @@
 
 Внутренний: `GET /internal/events/{id}/permissions`, `GET /internal/clubs/{id}/permissions`, `GET /internal/events/{id}/versions/{versionId}`, `GET /internal/clubs/{id}/versions/{versionId}`.
 
-События в брокер: `EventPublished`, `EventUpdated`. Потребляет `ApplicationApproved`.
+События в брокер: `EventPublished`, `EventUpdated`. Потребляет `ApplicationApproved` и `ComplaintResolved`.
 
 Закрывает требования: #18091, #18093, #18098, #18103, #18105, #18110, #18111, #18112, #18113, каталог и поиск клубов (#18626, #18627).
 
@@ -42,6 +42,7 @@ Python 3.12, FastAPI, SQLAlchemy 2 (async), Alembic, PostgreSQL 16 (расшир
 - фильтры каталога: тип `is_free`, даты `date_from` и `date_to`, часть адреса `place`, статусы подтверждения `status` (можно несколько); применяются вместе и с пагинацией.
 - `GET /v1/events/{id}` - страница мероприятия: текущая версия текста, дата, место, цена, организатор (секция или пользователь), `my_role` для участника команды; 404 `event_not_found` для несуществующего и удалённого мероприятия.
 - приём `ApplicationApproved` из RabbitMQ (очередь `events.applications`): мероприятие и первая версия текста создаются из данных заявки, автор становится владельцем (`owner`), в outbox записывается `EventPublished`; повторное событие не создаёт дубль (#19044). Заявки на страницы секций - в #19047.
+- приём `ComplaintResolved` из RabbitMQ (очередь `events.complaints`, ключ `moderation.complaint.resolved`). При подтверждении жалобы мероприятие скрывается через `lifecycle_status=deleted`, секция получает `status=blocked`. Объект исчезает из каталога, публичная страница возвращает 404, версии сохраняются. Отклонение жалобы сохраняет состояние объекта (#19706).
 - `GET /internal/clubs/{id}/permissions?user_id=` - является ли пользователь администратором секции (`club_admins`), 404 `club_not_found` для несуществующей и заблокированной секции; Moderation проверяет так заявку от имени секции (#19427).
 - `PATCH /v1/clubs/{id}` - администратор секции сохраняет название, описание, место и расписание встреч, контакты. Каждое сохранение создаёт версию страницы с идентификатором редактора и публикует её в той же транзакции (#18103).
 

@@ -1,7 +1,6 @@
 import asyncio
 import datetime as dt
 import uuid
-from collections.abc import AsyncIterator
 from decimal import Decimal
 from typing import Any, cast
 
@@ -23,7 +22,6 @@ from tusumba_contracts import (
 )
 
 from app.consumers import register_consumers
-from app.db import create_engine, create_sessionmaker
 from app.events import EVENT_EXCHANGE, process_event
 from app.models import (
     Club,
@@ -39,7 +37,6 @@ from app.models import (
 )
 from app.services.events import today_in_novosibirsk
 from app.services.publication import handle_application_approved
-from app.settings import Settings
 from tests.clubs_factory import add_club
 from tests.events_factory import TODAY
 
@@ -311,13 +308,6 @@ async def test_created_event_appears_in_catalog(
     assert card["title"] == "Посвят ФИТ"
     assert card["price"] == {"amount": 30000, "currency": "RUB"}
     assert card["status"] == "confirmed"
-
-
-@pytest.fixture
-async def committed_sessions(settings: Settings) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    engine = create_engine(settings)
-    yield create_sessionmaker(engine)
-    await engine.dispose()
 
 
 async def cleanup(
