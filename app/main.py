@@ -7,6 +7,7 @@ from faststream.rabbit import Channel, RabbitBroker
 from tusumba_common import install_error_handlers
 
 from app.api import health, internal, v1
+from app.clients.ticketing import TicketingClient
 from app.consumers import register_consumers
 from app.db import create_engine, create_sessionmaker
 from app.events import publish_pending
@@ -29,6 +30,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             default_channel=Channel(on_return_raises=True),
         )
         app.state.broker = broker
+        app.state.ticketing_client = TicketingClient(settings.ticketing_url)
         register_consumers(broker, app.state.sessionmaker)
         scheduler = AsyncIOScheduler()
         try:
@@ -47,6 +49,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if scheduler.running:
                 scheduler.shutdown(wait=True)
             await broker.stop()
+            await app.state.ticketing_client.aclose()
             await engine.dispose()
 
     app = FastAPI(title=settings.service_name, lifespan=lifespan)
