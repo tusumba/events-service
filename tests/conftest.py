@@ -18,6 +18,13 @@ from app.settings import Settings
 SERVICE_DIR = Path(__file__).resolve().parents[1]
 POSTGRES_IMAGE = "postgres:16-alpine"
 RABBITMQ_IMAGE = "rabbitmq:3.13-alpine"
+SERVICE_TOKEN = "test-service-token"  # noqa: S105 - тестовое значение, не секрет
+
+
+@pytest.fixture(autouse=True)
+def service_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Клиент Ticketing при старте приложения берёт SERVICE_TOKEN из окружения (tusumba-common)."""
+    monkeypatch.setenv("SERVICE_TOKEN", SERVICE_TOKEN)
 
 
 @pytest.fixture(scope="session")

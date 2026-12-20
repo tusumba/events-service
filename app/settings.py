@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     outbox_poll_seconds: float = Field(default=1.0, gt=0)
     # Каталог для фото мероприятий и секций; в контейнере - том /app/photos.
     photos_dir: Path = Path("photos")
+    # Адрес ticketing-service для /internal: участники и продажи в статистике секции.
+    ticketing_url: str = "http://ticketing:8000"
 
     @field_validator("database_url")
     @classmethod

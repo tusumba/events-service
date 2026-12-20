@@ -40,6 +40,9 @@ info:
     - `GET /internal/events/{id}/versions/{versionId}`, `GET /internal/clubs/{id}/versions/{versionId}` -
       Moderation получает текст на момент жалобы.
 
+    **Статистика секции.** Мероприятия секции хранятся здесь, участников и продажи сервис берёт
+    у Ticketing (`GET /internal/events/stats` в OpenAPI Ticketing).
+
     Общие правила:
     - списки: параметры `page` (с 1) и `size` (по умолчанию 20, максимум 100), ответ `items`, `total`, `page`, `size`;
     - ошибки: объект `error` с машинным кодом `code` и сообщением `message` для пользователя (#18886),
@@ -67,7 +70,7 @@ tags:
   - name: photos
     description: Фото мероприятий и секций
   - name: stats
-    description: Статистика секции (#18105, черновик, Спринт 3)
+    description: Статистика секции (#18105)
   - name: internal
     description: Внутренние вызовы для других сервисов, снаружи недоступны
 paths:
@@ -774,14 +777,17 @@ paths:
       - $ref: '#/components/parameters/ClubId'
     get:
       tags: [stats]
-      x-draft: true
       operationId: getClubStats
-      summary: Статистика секции (черновик)
+      summary: Статистика секции
       description: |
         Сводка по мероприятиям секции: участники и продажи (#18105). Доступно администратору секции.
-        Число участников и данные о продажах сервис берёт у Ticketing. Если Ticketing не ответил,
-        возвращается доступная часть с `partial = true`, клиент показывает сообщение о проблеме.
-        У секции без мероприятий - нулевая сводка и пустой список.
+        В список входят все мероприятия секции, кроме удалённых, новые по дате выше.
+        Число участников и данные о продажах сервис берёт у Ticketing (`GET /internal/events/stats`):
+        участники - бесплатные записи и записи по купленному билету, как в списке участников;
+        продажи - только оплаченные покупки. Если Ticketing не ответил, возвращаются мероприятия
+        без участников и продаж с `partial = true`, клиент показывает сообщение о проблеме.
+        У секции без мероприятий - нулевая сводка и пустой список, клиент показывает
+        «У секции пока нет событий.» У секции только с бесплатными мероприятиями нет итогов продаж.
       responses:
         '200':
           description: Статистика секции
@@ -803,6 +809,16 @@ paths:
                   message: У вас нет прав на просмотр статистики секции.
         '404':
           $ref: '#/components/responses/ClubNotFound'
+        '503':
+          description: '`service_unavailable` - база данных Events недоступна.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Статистика секции временно недоступна.
   /internal/events/{id}:
     parameters:
       - $ref: '#/components/parameters/EventId'
@@ -1661,11 +1677,11 @@ components:
         participants:
           type: integer
           nullable: true
-          description: Записавшиеся и купившие билет; null - данные недоступны
+          description: Записавшиеся и купившие билет; null - Ticketing не ответил
         tickets_sold:
           type: integer
           nullable: true
-          description: Только для платного мероприятия
+          description: Только для платного мероприятия; нет, если Ticketing не ответил
         revenue:
           $ref: '#/components/schemas/Money'
     ClubStats:
@@ -1681,10 +1697,11 @@ components:
         participants_total:
           type: integer
           nullable: true
+          description: null - Ticketing не ответил
         tickets_sold_total:
           type: integer
           nullable: true
-          description: Отсутствует, если у секции только бесплатные мероприятия
+          description: Отсутствует, если у секции нет платных мероприятий или Ticketing не ответил
         revenue_total:
           $ref: '#/components/schemas/Money'
         partial:
